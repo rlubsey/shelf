@@ -27,7 +27,7 @@ An Apple TV–style home screen for Fire TV and Google TV, forked from
 - **App grid:** press Down to scroll into the rest of your apps. The wallpaper dims as you
   go, and your HDMI inputs come last.
 - **"PS5 is on, switch?":** when a device on HDMI wakes up, a small card offers to switch to
-  it (this TV has no working HDMI-CEC to do it by itself). Turn it off in Options.
+  it (handy when HDMI-CEC doesn't switch by itself). Turn it off in Options.
 - **Screensaver:** your photo drifting slowly, with the time, weather and today's scores.
   Options › Screensaver › Shelf.
 - **Home Assistant on the home screen:** lights, the AC, scenes and scripts as pills in the

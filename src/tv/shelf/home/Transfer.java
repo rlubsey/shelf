@@ -21,7 +21,7 @@ import java.util.Map;
  * Copies Shelf's settings between TVs: tile order and names, hidden apps, leagues and teams,
  * weather city, Home Assistant. Export writes {@code Download/shelf-settings.conf}; import reads
  * it back. {@code ./install.sh --copy-settings <from> <to>} moves the file between TVs over ADB,
- * or copy it with a USB stick. Fire OS keeps Shelf's own folder out of ADB's reach, hence the
+ * or copy it with a USB stick. Android keeps Shelf's own folder out of ADB's reach, hence the
  * Downloads folder (and the storage permission install.sh grants).
  */
 final class Transfer {

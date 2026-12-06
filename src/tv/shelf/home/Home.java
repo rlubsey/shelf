@@ -847,7 +847,7 @@ public final class Home extends Activity {
         launch(new Intent(t.item.intent), Catalog.APPS.equals(t.kind) ? t.item.id : null);
     }
 
-    /** Amazon's HDMI player first (see Catalog.passthrough); the standard link if it refuses. */
+    /** Opens an input; an explicit player first if the link names one, else the standard way. */
     static void openInput(Context c, Intent i) {
         int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
         if (i.getComponent() != null) {
@@ -855,7 +855,7 @@ public final class Home extends Activity {
                 c.startActivity(new Intent(i).addFlags(flags));
                 return;
             } catch (ActivityNotFoundException | SecurityException e) {
-                Problems.record("Amazon's HDMI player refused the input; trying the standard way", e);
+                Problems.record("The input's player refused; trying the standard way", e);
                 i.setComponent(null);
             }
         }
