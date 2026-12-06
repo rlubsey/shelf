@@ -37,6 +37,7 @@ final class Ui {
                 r.run();
             } catch (Throwable t) {
                 Log.w("shelf", "background task failed", t);
+                Problems.record("A background task failed", t);
             }
         };
     }

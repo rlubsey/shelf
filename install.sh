@@ -5,6 +5,10 @@
 #   ./install.sh --setup    only grant permissions / take over HOME for the Shelf already on the TV
 #                           (use after an update from GitHub; nothing is built or installed)
 #   ./install.sh --undo     hand HOME back to the TV's own launcher
+#   ./install.sh --ha <address> <token>
+#                           connect Shelf to Home Assistant (typing a token with the remote is slow)
+#   ./install.sh --copy-settings <from-tv-ip> <to-tv-ip>
+#                           copy layout, teams, weather city and Home Assistant from one TV to another
 # Pick the TV with ADB_SERIAL when more than one is connected, e.g.
 #   ADB_SERIAL=192.168.0.250:5555 ./install.sh --setup
 set -euo pipefail
@@ -29,8 +33,30 @@ case ${1:-} in
   --no-build) mode=install ;;
   --setup) mode=setup ;;
   --undo) mode=undo ;;
-  *) echo "usage: $0 [--no-build | --setup | --undo]" >&2; exit 2 ;;
+  --ha) mode=ha ;;
+  --copy-settings) mode=copy ;;
+  *) echo "usage: $0 [--no-build | --setup | --undo | --ha <address> <token> | --copy-settings <from> <to>]" >&2; exit 2 ;;
 esac
+
+# Settings over ADB go to Shelf's Remote receiver (only ADB's shell may send to it).
+remote() { # remote <action> [am extras…] — prints Shelf's answer
+  sh_ am broadcast -n $PKG/.Remote -a "$PKG.action.$1" "${@:2}" | sed -n 's/.*data="\(.*\)"$/\1/p'
+}
+
+if [[ $mode == copy ]]; then
+  from=${2:-}; to=${3:-}
+  [[ -n $from && -n $to ]] || { echo "usage: $0 --copy-settings <from-tv-ip> <to-tv-ip>" >&2; exit 2; }
+  [[ $from == *:* ]] || from=$from:5555
+  [[ $to == *:* ]] || to=$to:5555
+  "$ADB" connect "$from" >/dev/null; "$ADB" connect "$to" >/dev/null
+  tmp=$(mktemp -d)
+  echo "$from: $(ADB_SERIAL=$from remote EXPORT_SETTINGS)"
+  "$ADB" -s "$from" pull /sdcard/Download/shelf-settings.conf "$tmp/" >/dev/null
+  "$ADB" -s "$to" push "$tmp/shelf-settings.conf" /sdcard/Download/ >/dev/null
+  echo "$to: $(ADB_SERIAL=$to remote IMPORT_SETTINGS)"
+  rm -rf "$tmp"
+  exit 0
+fi
 
 command -v "$ADB" >/dev/null || { echo "error: adb not found — brew install android-platform-tools" >&2; exit 1; }
 state=$(adb_ get-state 2>/dev/null || true)
@@ -73,6 +99,14 @@ set_guard() {
     sh_ settings put secure accessibility_enabled 0
   fi
 }
+
+if [[ $mode == ha ]]; then
+  url=${2:-}; token=${3:-}
+  [[ -n $url && -n $token ]] || { echo "usage: $0 --ha <address, e.g. http://192.168.0.10:8123> <long-lived token>" >&2; exit 2; }
+  echo "$(remote SET --es key ha.url --es value "$url")"
+  echo "$(remote SET --es key ha.token --es value "$token") (choose controls in Options › Home Assistant)"
+  exit 0
+fi
 
 if [[ $mode == undo ]]; then
   set_futurity off
@@ -120,6 +154,11 @@ fi
 # Lets Shelf install its own updates from GitHub without a trip through Settings.
 if sh_ appops set $PKG REQUEST_INSTALL_PACKAGES allow 2>/dev/null; then
   echo "updates: allowed"
+fi
+# Copying settings between TVs goes through the Downloads folder.
+if sh_ pm grant $PKG android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null \
+   && sh_ pm grant $PKG android.permission.READ_EXTERNAL_STORAGE 2>/dev/null; then
+  echo "settings copy: allowed"
 fi
 # The Recently used row is gone: take back the usage access older versions were given.
 sh_ appops set $PKG GET_USAGE_STATS default >/dev/null 2>&1 || true

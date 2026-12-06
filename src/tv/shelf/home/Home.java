@@ -33,6 +33,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -93,8 +94,10 @@ public final class Home extends Activity {
     // menu (top right): inputs, Options, Settings, updates
     private MenuButton menuButton;
     private FrameLayout menuLayer, menuPanel;
-    private LinearLayout menuInputs;
-    private TextView menuInputsTitle, menuUpdateRow, menuOptionsRow;
+    private LinearLayout menuInputs, menuHome;
+    private TextView menuInputsTitle, menuHomeTitle, menuUpdateRow, menuOptionsRow, menuSleepRow;
+    /** The last Home Assistant error logged, so an unreachable server is logged once, not per menu. */
+    private String lastHomeError;
     private Glass menuGlass;
     private boolean menuOpen;
 
@@ -166,6 +169,7 @@ public final class Home extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Problems.init(this);
         cfg = Config.get(this);
         tv = (TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
         setContentView(build());
@@ -623,7 +627,7 @@ public final class Home extends Activity {
             }
             menuInputs.addView(menuRow(label, () -> {
                 closeMenu(false);
-                openInput(new Intent(it.intent));
+                openInput(this, new Intent(it.intent));
             }));
         }
         int v = shown.isEmpty() ? View.GONE : View.VISIBLE;
@@ -758,24 +762,30 @@ public final class Home extends Activity {
 
     private void open(Tile t) {
         if (Catalog.INPUTS.equals(t.kind)) {
-            openInput(new Intent(t.item.intent));
+            openInput(this, new Intent(t.item.intent));
             return;
         }
         launch(new Intent(t.item.intent), Catalog.APPS.equals(t.kind) ? t.item.id : null);
     }
 
     /** Amazon's HDMI player first (see Catalog.passthrough); the standard link if it refuses. */
-    private void openInput(Intent i) {
+    static void openInput(Context c, Intent i) {
+        int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
         if (i.getComponent() != null) {
             try {
-                startActivity(new Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+                c.startActivity(new Intent(i).addFlags(flags));
                 return;
             } catch (ActivityNotFoundException | SecurityException e) {
+                Problems.record("Amazon's HDMI player refused the input; trying the standard way", e);
                 i.setComponent(null);
             }
         }
-        launch(i, null);
+        try {
+            c.startActivity(new Intent(i).addFlags(flags));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Problems.record("Couldn't open an input", e);
+            Toast.makeText(c, "Could not open that input", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void launch(Intent i, String pkg) {
@@ -783,6 +793,7 @@ public final class Home extends Activity {
         try {
             startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
         } catch (ActivityNotFoundException | SecurityException e) {
+            Problems.record("Couldn't open " + (pkg != null ? pkg : "that"), e);
             Toast.makeText(this, "Could not open that", Toast.LENGTH_SHORT).show();
         }
     }
@@ -1042,6 +1053,14 @@ public final class Home extends Activity {
         menuInputs.setOrientation(LinearLayout.VERTICAL);
         list.addView(menuInputs);
 
+        menuHomeTitle = menuSection("Home");
+        menuHomeTitle.setVisibility(View.GONE);
+        list.addView(menuHomeTitle);
+        menuHome = new LinearLayout(this);
+        menuHome.setOrientation(LinearLayout.VERTICAL);
+        menuHome.setVisibility(View.GONE);
+        list.addView(menuHome);
+
         list.addView(menuSection("Shelf"));
         menuOptionsRow = menuRow("Options", () -> {
             closeMenu(false);
@@ -1052,6 +1071,9 @@ public final class Home extends Activity {
             closeMenu(false);
             openSettings();
         }));
+        menuSleepRow = menuRow("Sleep timer: Off", () ->
+                menuSleepRow.setText("Sleep timer: " + Sleep.cycle(this)));
+        list.addView(menuSleepRow);
         menuUpdateRow = menuRow(update == null ? "Check for updates" : "Install " + update.name, () -> {
             if (update != null) Updater.offer(this, update);
             else Updater.check(this);
@@ -1063,6 +1085,77 @@ public final class Home extends Activity {
         menuLayer.addView(menuPanel, plp);
         renderInputs();
         return menuLayer;
+    }
+
+    /** Fills ☰ › Home with the Home Assistant controls chosen in Options. */
+    private void loadHomeControls() {
+        if (!HomeAssistant.configured(cfg) || cfg.list(HomeAssistant.ENTITIES_KEY).isEmpty()) {
+            menuHomeTitle.setVisibility(View.GONE);
+            menuHome.setVisibility(View.GONE);
+            return;
+        }
+        net.execute(() -> {
+            List<HomeAssistant.Entity> found;
+            String error = null;
+            try {
+                found = HomeAssistant.chosen(cfg);
+            } catch (IOException e) {
+                found = null;
+                error = e.getMessage();
+            }
+            List<HomeAssistant.Entity> entities = found;
+            String problem = error;
+            ui.post(() -> showHomeControls(entities, problem));
+        });
+    }
+
+    private void showHomeControls(List<HomeAssistant.Entity> entities, String error) {
+        if (isDestroyed()) return;
+        menuHome.removeAllViews();
+        menuHomeTitle.setVisibility(View.VISIBLE);
+        menuHome.setVisibility(View.VISIBLE);
+        if (entities == null) {
+            TextView row = menuRow("Home Assistant unreachable", this::loadHomeControls);
+            row.setAlpha(0.6f);
+            menuHome.addView(row);
+            if (error != null && !error.equals(lastHomeError)) Problems.record("Home Assistant: " + error);
+            lastHomeError = error;
+            return;
+        }
+        lastHomeError = null;
+        for (HomeAssistant.Entity e : entities) {
+            TextView row = menuRow(homeLabel(e, e.status()), null);
+            row.setOnClickListener(v -> pressHome(row, e));
+            menuHome.addView(row);
+        }
+    }
+
+    /** "Bedroom light · On" (plain text, so it stays readable on the white focus pill). */
+    private static CharSequence homeLabel(HomeAssistant.Entity e, String status) {
+        return e.name + "  ·  " + status;
+    }
+
+    private void pressHome(TextView row, HomeAssistant.Entity e) {
+        row.setText(homeLabel(e, "…"));
+        net.execute(() -> {
+            String error = null;
+            try {
+                HomeAssistant.press(cfg, e);
+                Thread.sleep(700); // let the device report its new state
+            } catch (IOException ex) {
+                error = ex.getMessage();
+            } catch (InterruptedException ex) {
+                return;
+            }
+            String problem = error;
+            ui.post(() -> {
+                if (problem != null) {
+                    Problems.record("Home Assistant: " + problem);
+                    Toast.makeText(this, problem, Toast.LENGTH_LONG).show();
+                }
+                if (menuOpen) loadHomeControls();
+            });
+        });
     }
 
     private TextView menuSection(String name) {
@@ -1092,6 +1185,8 @@ public final class Home extends Activity {
         if (menuOpen) return;
         menuOpen = true;
         loadInputs();
+        menuSleepRow.setText("Sleep timer: " + Sleep.label(this));
+        loadHomeControls();
         scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         bar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         menuLayer.setVisibility(View.VISIBLE);

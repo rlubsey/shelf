@@ -53,6 +53,7 @@ public final class Guard extends AccessibilityService {
     private static final String[] HOME_HELPERS = {"com.amazon.firebat"};
 
     private static volatile boolean paused;
+    private static volatile String front = "";
     private static Guard running;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -60,6 +61,7 @@ public final class Guard extends AccessibilityService {
     private View cover;
     private long lastLaunch;
     private Alerts alerts;
+    private InputWatch inputs;
     /** When our own home window last appeared; Amazon's leftovers right after it are ignored. */
     private long lastOwn;
     private static final long SETTLE_MS = 1500;
@@ -79,6 +81,17 @@ public final class Guard extends AccessibilityService {
     static void arrived(Context c) {
         AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         alarms.cancel(launch(c));
+    }
+
+    /** The package of the app last seen in front (not system overlays). */
+    static String front() {
+        return front;
+    }
+
+    /** Puts the TV to standby (the sleep timer). False when the service isn't running. */
+    static boolean sleep() {
+        Guard g = running;
+        return g != null && g.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
     }
 
     /** Called once our home window is on screen. */
@@ -160,6 +173,7 @@ public final class Guard extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         running = this;
+        Problems.init(this);
         View view = new View(this);
         view.setVisibility(View.GONE);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
@@ -174,12 +188,19 @@ public final class Guard extends AccessibilityService {
         cover = view;
         alerts = new Alerts(this);
         alerts.start();
+        inputs = new InputWatch(this, handler);
+        try {
+            inputs.start();
+        } catch (RuntimeException e) {
+            Problems.record("Couldn't watch the TV's inputs", e);
+        }
     }
 
     @Override
     public void onDestroy() {
         handler.removeCallbacks(uncover);
         if (alerts != null) alerts.stop();
+        if (inputs != null) inputs.stop();
         if (cover != null) ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(cover);
         if (running == this) running = null;
         super.onDestroy();
@@ -190,7 +211,7 @@ public final class Guard extends AccessibilityService {
         try {
             handle(e);
         } catch (RuntimeException ex) {
-            android.util.Log.w("shelf", "home guard event failed", ex);
+            Problems.record("Home button service hit an error", ex);
         }
     }
 
@@ -200,6 +221,7 @@ public final class Guard extends AccessibilityService {
         if (pkg == null) return;
         android.util.Log.i(TAG, "window " + pkg + "/" + cls + (paused ? " (paused)" : ""));
         if (getPackageName().contentEquals(pkg)) lastOwn = SystemClock.uptimeMillis();
+        if (!"com.android.systemui".contentEquals(pkg) && !"android".contentEquals(pkg)) front = pkg.toString();
         String stock = stock(this);
         if (stock == null) return;
         boolean amazon = AMAZON.equals(stock);
