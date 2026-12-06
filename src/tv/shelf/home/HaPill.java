@@ -31,10 +31,11 @@ final class HaPill extends LinearLayout {
         setClickable(true);
         setMinimumHeight(Ui.dp(c, 40));
         setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 16), 0);
-        // Same fill as the ☰ button beside it (a light frosted disc), white when focused.
+        // Dark glass, like the ☰ button beside it: white text stays readable on a bright sky.
+        // White when focused.
         StateListDrawable bg = new StateListDrawable();
         bg.addState(new int[] {android.R.attr.state_focused}, Ui.round(0xFFFFFFFF, Ui.dp(c, 20)));
-        bg.addState(new int[0], Ui.round(0x38FFFFFF, Ui.dp(c, 20)));
+        bg.addState(new int[0], Ui.round(Ui.DARK_GLASS, Ui.dp(c, 20)));
         setBackground(bg);
         setContentDescription(name + ", " + e.status());
 

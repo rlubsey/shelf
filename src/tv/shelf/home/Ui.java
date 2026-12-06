@@ -16,6 +16,8 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 final class Ui {
+    /** Buttons over the wallpaper (☰, Home Assistant pills): white text reads on any sky. */
+    static final int DARK_GLASS = 0x8C141519;
     static final int TEXT = 0xFFF2F2F3;
     static final int MUTED = 0x99FFFFFF;
     static final int FAINT = 0x66FFFFFF;
