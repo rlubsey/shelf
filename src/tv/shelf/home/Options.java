@@ -121,7 +121,7 @@ public final class Options extends Activity {
                 this::editServer));
         list.addView(action("Access token", () -> cfg.get(HomeAssistant.TOKEN_KEY, "").isEmpty() ? "Not set" : "Set",
                 this::editToken));
-        list.addView(action("Controls in the menu", this::controlsSummary, this::pickControls));
+        list.addView(action("Controls on the home screen", this::controlsSummary, this::pickControls));
 
         list.addView(section("System"));
         list.addView(action("Check for updates", () -> Updater.installedName(this), () -> Updater.check(this)));
@@ -138,6 +138,7 @@ public final class Options extends Activity {
         refresh();
         loadBackdrop();
     }
+
 
     @Override
     protected void onResume() {
@@ -168,11 +169,15 @@ public final class Options extends Activity {
     }
 
     private void loadBackdrop() {
+        if (cfg.sky()) {
+            backdrop.setImageBitmap(Sky.still(this, Weather.Kind.CLEAR));
+            return;
+        }
         Context app = getApplicationContext();
         new Thread(Ui.safe(() -> {
             Wall.Pair p = Wall.load(app, cfg);
             runOnUiThread(() -> {
-                if (!isDestroyed() && p != null) backdrop.setImageBitmap(p.soft);
+                if (!isDestroyed() && !cfg.sky()) backdrop.setImageBitmap(p == null ? null : p.soft);
             });
         }), "shelf-options-wall").start();
     }
@@ -262,7 +267,7 @@ public final class Options extends Activity {
         Runnable show = () -> {
             String text = c.name(cfg.get(c));
             value.setText(row.isFocused() ? "‹  " + text + "  ›" : text);
-            boolean off = c == Config.DIM && Wall.key(cfg) == null
+            boolean off = c == Config.DIM && Wall.key(cfg) == null && !cfg.sky()
                     || c == Config.ALERTS && !"on".equals(cfg.get(Config.SPORTS));
             row.setAlpha(off ? 0.45f : 1f);
         };
@@ -280,6 +285,7 @@ public final class Options extends Activity {
         int i = Arrays.asList(c.values).indexOf(was);
         int n = c.values.length;
         cfg.set(c.key, c.values[((i + by) % n + n) % n]);
+        if (c == Config.BACKGROUND) loadBackdrop();
         if (c == Config.SCREENSAVER) {
             try {
                 Screensaver.apply(this, cfg);
@@ -549,7 +555,7 @@ public final class Options extends Activity {
             on[i] = chosen.contains(e.id);
         }
         new AlertDialog.Builder(this, Ui.DIALOG)
-                .setTitle("Controls in the ☰ menu")
+                .setTitle("Controls on the home screen")
                 .setMultiChoiceItems(names, on, (d, which, checked) -> {
                     String id = all.get(which).id;
                     chosen.remove(id);

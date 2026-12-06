@@ -103,6 +103,19 @@ final class Weather {
     /** What to draw for a WMO weather code. */
     enum Kind { CLEAR, PARTLY, CLOUDY, FOG, RAIN, SNOW, STORM }
 
+    /** "Clear night", "Partly cloudy", "Rain"… for the big clock on the live sky. */
+    static String describe(Kind k, boolean day) {
+        switch (k) {
+            case CLEAR: return day ? "Sunny" : "Clear night";
+            case PARTLY: return "Partly cloudy";
+            case CLOUDY: return "Cloudy";
+            case FOG: return "Fog";
+            case RAIN: return "Rain";
+            case SNOW: return "Snow";
+            default: return "Thunderstorms";
+        }
+    }
+
     static Kind kind(int code) {
         if (code == 0) return Kind.CLEAR;
         if (code <= 2) return Kind.PARTLY;

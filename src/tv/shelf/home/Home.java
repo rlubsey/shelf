@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.tv.TvInputManager;
 import android.net.Uri;
@@ -63,6 +64,16 @@ public final class Home extends Activity {
     private boolean resumed, landed;
     private FrameLayout root, dockFrame;
     private ImageView wall;
+    /** The live weather-and-time sky (Background › Live sky), with the big clock on it. */
+    private Sky sky;
+    private LinearLayout hero;
+    private TextView heroClock, heroDate, heroSummary;
+    /** Home Assistant controls as pills in the top bar. */
+    private LinearLayout haStrip;
+    private final List<View> haPills = new ArrayList<>();
+    private boolean haLoading;
+    /** What the pills show now, so the minute refresh only rebuilds them when something changed. */
+    private String haShown = "";
     private View shade;
     private Glass glass;
     private FrameLayout shelfFrame;
@@ -94,8 +105,8 @@ public final class Home extends Activity {
     // menu (top right): inputs, Options, Settings, updates
     private MenuButton menuButton;
     private FrameLayout menuLayer, menuPanel;
-    private LinearLayout menuInputs, menuHome;
-    private TextView menuInputsTitle, menuHomeTitle, menuUpdateRow, menuOptionsRow, menuSleepRow;
+    private LinearLayout menuInputs;
+    private TextView menuInputsTitle, menuUpdateRow, menuOptionsRow, menuSleepRow;
     /** The last Home Assistant error logged, so an unreachable server is logged once, not per menu. */
     private String lastHomeError;
     private Glass menuGlass;
@@ -125,6 +136,7 @@ public final class Home extends Activity {
         public void run() {
             refreshSports(false);
             refreshWeather(false);
+            loadHomeControls();
             ui.postDelayed(this, LIVE_REFRESH_MS);
         }
     };
@@ -190,6 +202,8 @@ public final class Home extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
+        if (cfg.sky()) sky.setRunning(true);
+        loadHomeControls();
         Guard.arrived(this);
         cfg.refresh();
         if (cfg.version() != applied) apply();
@@ -216,6 +230,7 @@ public final class Home extends Activity {
     protected void onPause() {
         super.onPause();
         resumed = false;
+        sky.setRunning(false);
         unregisterReceiver(time);
         ui.removeCallbacks(sportsTick);
         ui.removeCallbacks(nextPage);
@@ -313,6 +328,9 @@ public final class Home extends Activity {
         wall = new ImageView(this);
         wall.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(wall, new FrameLayout.LayoutParams(MATCH, MATCH));
+        sky = new Sky(this);
+        sky.setVisibility(View.GONE);
+        root.addView(sky, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         View scrim = new View(this);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
@@ -352,6 +370,7 @@ public final class Home extends Activity {
         shelfFrame.setClipChildren(false);
         column.addView(shelfFrame, new LinearLayout.LayoutParams(MATCH,
                 Math.round(getResources().getDisplayMetrics().heightPixels * SHELF)));
+        shelfFrame.addView(buildHero(), heroParams());
 
         dockFrame = new FrameLayout(this);
         dockFrame.setClipChildren(false);
@@ -379,6 +398,13 @@ public final class Home extends Activity {
         });
         updateChip.setVisibility(View.GONE);
         bar.addView(updateChip);
+
+        haStrip = new LinearLayout(this);
+        haStrip.setGravity(Gravity.CENTER_VERTICAL);
+        haStrip.setClipChildren(false);
+        haStrip.setClipToPadding(false);
+        haStrip.setVisibility(View.GONE);
+        bar.addView(haStrip, new LinearLayout.LayoutParams(WRAP, WRAP));
 
         weatherBox = new LinearLayout(this);
         weatherBox.setGravity(Gravity.CENTER_VERTICAL);
@@ -423,6 +449,33 @@ public final class Home extends Activity {
 
         root.getViewTreeObserver().addOnGlobalFocusChangeListener((old, now) -> follow(now));
         return root;
+    }
+
+    /** The big clock on the live sky: time, date, and "Clear night · 26° · Kingston". */
+    private View buildHero() {
+        hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setVisibility(View.GONE);
+        heroClock = Ui.text(this, 80, Ui.TEXT, Typeface.create("sans-serif-thin", Typeface.NORMAL));
+        heroClock.setLetterSpacing(-0.03f);
+        heroClock.setShadowLayer(dp(16), 0, dp(2), 0x40000000);
+        hero.addView(heroClock);
+        heroDate = Ui.text(this, 18, Ui.TEXT, Ui.MEDIUM);
+        heroDate.setShadowLayer(dp(8), 0, dp(1), 0x59000000);
+        heroDate.setPadding(dp(4), dp(10), 0, 0);
+        hero.addView(heroDate);
+        heroSummary = Ui.text(this, 18, 0xD9FFFFFF, Ui.LIGHT);
+        heroSummary.setShadowLayer(dp(8), 0, dp(1), 0x59000000);
+        heroSummary.setPadding(dp(4), dp(6), 0, 0);
+        hero.addView(heroSummary);
+        return hero;
+    }
+
+    private FrameLayout.LayoutParams heroParams() {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM | Gravity.START);
+        lp.leftMargin = edge();
+        lp.bottomMargin = dp(16);
+        return lp;
     }
 
     private LinearLayout strip() {
@@ -712,6 +765,21 @@ public final class Home extends Activity {
         String mode = cfg.get(Config.CLOCK);
         boolean h24 = "24h".equals(mode) || "auto".equals(mode) && DateFormat.is24HourFormat(this);
         Date now = new Date();
+        boolean live = cfg.sky();
+        clock.setVisibility(live ? View.GONE : View.VISIBLE);
+        if (live) {
+            if (h24) {
+                heroClock.setText(DateFormat.format("HH:mm", now));
+            } else {
+                SpannableString half = new SpannableString(" " + DateFormat.format("a", now));
+                half.setSpan(new RelativeSizeSpan(0.3f), 0, half.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                heroClock.setText(DateFormat.format("h:mm", now));
+                heroClock.append(half);
+            }
+            heroDate.setText(DateFormat.format("EEEE, MMMM d", now));
+            // the glass follows the sky's colour through the day
+            if (resumed && now.getTime() / 60_000 % 10 == 0) frostFromSky();
+        }
         if (h24) {
             clock.setText(DateFormat.format("HH:mm", now));
         } else {
@@ -726,11 +794,21 @@ public final class Home extends Activity {
 
     private void background() {
         root.setBackgroundColor(cfg.background());
-        String key = Wall.key(cfg);
+        boolean live = cfg.sky();
+        String key = live ? "sky" : Wall.key(cfg);
         userDim = key != null ? Integer.parseInt(cfg.get(Config.DIM)) / 100f : 0f;
         updateShade();
+        sky.setVisibility(live ? View.VISIBLE : View.GONE);
+        sky.setRunning(live && resumed);
+        hero.setVisibility(live ? View.VISIBLE : View.GONE);
+        showWeather();
         if (key == null ? wallKey == null : key.equals(wallKey)) return;
         wallKey = key;
+        if (live) {
+            wall.setImageDrawable(null);
+            ui.post(this::frostFromSky);
+            return;
+        }
         if (key == null) {
             wall.setImageDrawable(null);
             setSoft(null);
@@ -907,6 +985,16 @@ public final class Home extends Activity {
         return out;
     }
 
+    /** The glass panels show a blurred copy of the sky as it is now. */
+    private void frostFromSky() {
+        if (isDestroyed() || !cfg.sky()) return;
+        if (sky.getWidth() == 0) {
+            ui.postDelayed(this::frostFromSky, 200);
+            return;
+        }
+        setSoft(sky.frosted());
+    }
+
     private void setSoft(Bitmap b) {
         soft = b;
         for (Glass g : allGlasses()) g.setSource(b);
@@ -1053,14 +1141,6 @@ public final class Home extends Activity {
         menuInputs.setOrientation(LinearLayout.VERTICAL);
         list.addView(menuInputs);
 
-        menuHomeTitle = menuSection("Home");
-        menuHomeTitle.setVisibility(View.GONE);
-        list.addView(menuHomeTitle);
-        menuHome = new LinearLayout(this);
-        menuHome.setOrientation(LinearLayout.VERTICAL);
-        menuHome.setVisibility(View.GONE);
-        list.addView(menuHome);
-
         list.addView(menuSection("Shelf"));
         menuOptionsRow = menuRow("Options", () -> {
             closeMenu(false);
@@ -1087,13 +1167,16 @@ public final class Home extends Activity {
         return menuLayer;
     }
 
-    /** Fills ☰ › Home with the Home Assistant controls chosen in Options. */
+    // ---------------------------------------------------------------- Home Assistant pills
+
+    /** Fetches the chosen Home Assistant controls and shows them as pills in the top bar. */
     private void loadHomeControls() {
         if (!HomeAssistant.configured(cfg) || cfg.list(HomeAssistant.ENTITIES_KEY).isEmpty()) {
-            menuHomeTitle.setVisibility(View.GONE);
-            menuHome.setVisibility(View.GONE);
+            showHomeControls(null, null);
             return;
         }
+        if (haLoading) return;
+        haLoading = true;
         net.execute(() -> {
             List<HomeAssistant.Entity> found;
             String error = null;
@@ -1105,43 +1188,63 @@ public final class Home extends Activity {
             }
             List<HomeAssistant.Entity> entities = found;
             String problem = error;
-            ui.post(() -> showHomeControls(entities, problem));
+            ui.post(() -> {
+                haLoading = false;
+                showHomeControls(entities, problem);
+            });
         });
     }
 
     private void showHomeControls(List<HomeAssistant.Entity> entities, String error) {
         if (isDestroyed()) return;
-        menuHome.removeAllViews();
-        menuHomeTitle.setVisibility(View.VISIBLE);
-        menuHome.setVisibility(View.VISIBLE);
-        if (entities == null) {
-            TextView row = menuRow("Home Assistant unreachable", this::loadHomeControls);
-            row.setAlpha(0.6f);
-            menuHome.addView(row);
-            if (error != null && !error.equals(lastHomeError)) Problems.record("Home Assistant: " + error);
-            lastHomeError = error;
+        if (error != null && !error.equals(lastHomeError)) Problems.record("Home Assistant: " + error);
+        lastHomeError = error;
+        StringBuilder sig = new StringBuilder();
+        if (entities != null) {
+            for (HomeAssistant.Entity e : entities) {
+                sig.append(e.id).append('=').append(e.status()).append('/')
+                        .append(cfg.get("ha.name." + e.id, e.name)).append(';');
+            }
+        }
+        if (sig.toString().equals(haShown) && sig.length() > 0) return;
+        haShown = sig.toString();
+        View focused = getCurrentFocus();
+        int focusAt = haPills.indexOf(focused);
+        chips.removeAll(haPills);
+        haPills.clear();
+        haStrip.removeAllViews();
+        if (entities == null || entities.isEmpty()) {
+            haStrip.setVisibility(View.GONE);
+            if (focusAt >= 0) menuButton.requestFocus();
+            ui.post(this::renderScores);
             return;
         }
-        lastHomeError = null;
         for (HomeAssistant.Entity e : entities) {
-            TextView row = menuRow(homeLabel(e, e.status()), null);
-            row.setOnClickListener(v -> pressHome(row, e));
-            menuHome.addView(row);
+            HaPill pill = new HaPill(this, e, cfg.get("ha.name." + e.id, e.name));
+            pill.setOnClickListener(v -> pressHome(pill));
+            pill.setOnLongClickListener(v -> {
+                renamePill(pill);
+                return true;
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            lp.leftMargin = dp(10);
+            haStrip.addView(pill, lp);
+            haPills.add(pill);
+            chips.add(pill);
         }
+        haStrip.setVisibility(View.VISIBLE);
+        if (focusAt >= 0) haPills.get(Math.min(focusAt, haPills.size() - 1)).requestFocus();
+        ui.post(this::renderScores);
     }
 
-    /** "Bedroom light · On" (plain text, so it stays readable on the white focus pill). */
-    private static CharSequence homeLabel(HomeAssistant.Entity e, String status) {
-        return e.name + "  ·  " + status;
-    }
-
-    private void pressHome(TextView row, HomeAssistant.Entity e) {
-        row.setText(homeLabel(e, "…"));
+    private void pressHome(HaPill pill) {
+        pill.busy();
+        haShown = ""; // always redraw after a press, even if the state didn't change
         net.execute(() -> {
             String error = null;
             try {
-                HomeAssistant.press(cfg, e);
-                Thread.sleep(700); // let the device report its new state
+                HomeAssistant.press(cfg, pill.entity);
+                Thread.sleep(800); // let the device report its new state
             } catch (IOException ex) {
                 error = ex.getMessage();
             } catch (InterruptedException ex) {
@@ -1153,9 +1256,34 @@ public final class Home extends Activity {
                     Problems.record("Home Assistant: " + problem);
                     Toast.makeText(this, problem, Toast.LENGTH_LONG).show();
                 }
-                if (menuOpen) loadHomeControls();
+                loadHomeControls();
             });
         });
+    }
+
+    /** Hold OK on a pill to give it a short name ("Lamp" instead of "Bed Room Lamp"). */
+    private void renamePill(HaPill pill) {
+        android.widget.EditText field = new android.widget.EditText(this);
+        field.setSingleLine();
+        field.setText(cfg.get("ha.name." + pill.entity.id, pill.entity.name));
+        field.setSelection(field.getText().length());
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        box.addView(field);
+        new android.app.AlertDialog.Builder(this, Ui.DIALOG)
+                .setTitle("Name on the home screen")
+                .setView(box)
+                .setPositiveButton("Save", (d, w) -> {
+                    String v = field.getText().toString().trim();
+                    cfg.set("ha.name." + pill.entity.id, v.equals(pill.entity.name) ? null : v);
+                    loadHomeControls();
+                })
+                .setNeutralButton("Original name", (d, w) -> {
+                    cfg.set("ha.name." + pill.entity.id, null);
+                    loadHomeControls();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private TextView menuSection(String name) {
@@ -1186,7 +1314,6 @@ public final class Home extends Activity {
         menuOpen = true;
         loadInputs();
         menuSleepRow.setText("Sleep timer: " + Sleep.label(this));
-        loadHomeControls();
         scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         bar.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         menuLayer.setVisibility(View.VISIBLE);
@@ -1220,7 +1347,7 @@ public final class Home extends Activity {
     /** Every 15 minutes while the home screen is up; at once when the city or unit changes. */
     private void refreshWeather(boolean force) {
         String mode = cfg.get(Config.TEMP);
-        if ("off".equals(mode)) {
+        if ("off".equals(mode) && !cfg.sky()) {
             weatherBox.setVisibility(View.GONE);
             return;
         }
@@ -1247,7 +1374,27 @@ public final class Home extends Activity {
     }
 
     private void showWeather() {
-        boolean on = !"off".equals(cfg.get(Config.TEMP)) && weatherNow != null;
+        boolean live = cfg.sky();
+        boolean temp = !"off".equals(cfg.get(Config.TEMP));
+        if (live) {
+            weatherBox.setVisibility(View.GONE);
+            if (weatherNow == null) {
+                heroSummary.setText("");
+                return;
+            }
+            Weather.Kind k = Weather.kind(weatherNow.code);
+            if (k != sky.weather()) {
+                sky.setWeather(k);
+                ui.post(this::frostFromSky);
+            }
+            String city = Weather.city(cfg);
+            int comma = city.indexOf(',');
+            heroSummary.setText(Weather.describe(k, weatherNow.day)
+                    + (temp ? "  ·  " + weatherNow.temp + "°" : "")
+                    + "  ·  " + (comma > 0 ? city.substring(0, comma) : city));
+            return;
+        }
+        boolean on = temp && weatherNow != null;
         weatherBox.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) return;
         weatherIcon.set(Weather.kind(weatherNow.code), weatherNow.day);

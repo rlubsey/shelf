@@ -71,9 +71,9 @@ final class Config {
     static final Choice ALERTS = new Choice("alerts", "Score alerts in other apps", "favorites",
             new String[] {"favorites", "off"},
             new String[] {"Favorite teams", "Off"});
-    static final Choice BACKGROUND = new Choice("background", "Background", "photo",
-            new String[] {"photo", "image", "black", "graphite", "midnight"},
-            new String[] {"Built-in photo", "Image file", "Black", "Graphite", "Midnight"});
+    static final Choice BACKGROUND = new Choice("background", "Background", "sky",
+            new String[] {"sky", "photo", "image", "black", "graphite", "midnight"},
+            new String[] {"Live sky", "Built-in photo", "Image file", "Black", "Graphite", "Midnight"});
     static final Choice DIM = new Choice("dim", "Image dim", "0",
             new String[] {"0", "20", "40", "60", "80"},
             new String[] {"0%", "20%", "40%", "60%", "80%"});
@@ -90,7 +90,7 @@ final class Config {
     private static final int[] ACCENTS = {
         0xFFFFFFFF, 0xFF3D8BFF, 0xFF2BC4E8, 0xFF34C759, 0xFFFFB340, 0xFFFF5147, 0xFFFF5C9D, 0xFFA07CFF,
     };
-    private static final int[] BACKGROUNDS = {0xFF000000, 0xFF000000, 0xFF000000, 0xFF141518, 0xFF0B1220};
+    private static final int[] BACKGROUNDS = {0xFF03050C, 0xFF000000, 0xFF000000, 0xFF000000, 0xFF141518, 0xFF0B1220};
 
     private static Config instance;
 
@@ -223,6 +223,11 @@ final class Config {
             }
         }
         return ACCENTS[Arrays.asList(ACCENT.values).indexOf(get(ACCENT))];
+    }
+
+    /** The animated weather-and-time sky (the default background). */
+    boolean sky() {
+        return "sky".equals(get(BACKGROUND));
     }
 
     int background() {
