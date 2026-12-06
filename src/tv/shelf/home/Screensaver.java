@@ -41,6 +41,8 @@ public final class Screensaver extends DreamService {
     private ValueAnimator pan;
     private Config cfg;
     private ImageView photo;
+    /** With Background › Live sky, the screensaver shows the same sky instead of the photo. */
+    private Sky sky;
     private LinearLayout info;
     private TextView clock, date, weather, scores;
     private WeatherIcon weatherIcon;
@@ -108,6 +110,11 @@ public final class Screensaver extends DreamService {
         photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(photo, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        if (cfg.sky()) {
+            sky = new Sky(this);
+            root.addView(sky, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         View scrim = new View(this);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[] {0xB3000000, 0x33000000, 0x00000000}));
@@ -143,12 +150,14 @@ public final class Screensaver extends DreamService {
         setContentView(root);
 
         Context app = getApplicationContext();
-        net.execute(() -> {
-            Wall.Pair p = Wall.load(app, cfg);
-            ui.post(() -> {
-                if (photo != null && p != null) photo.setImageBitmap(p.image);
+        if (sky == null) {
+            net.execute(() -> {
+                Wall.Pair p = Wall.load(app, cfg);
+                ui.post(() -> {
+                    if (photo != null && p != null) photo.setImageBitmap(p.image);
+                });
             });
-        });
+        }
         tick();
         ui.post(data);
         ui.postDelayed(drift, DRIFT_MS);
@@ -157,6 +166,10 @@ public final class Screensaver extends DreamService {
     @Override
     public void onDreamingStarted() {
         super.onDreamingStarted();
+        if (sky != null) {
+            sky.setRunning(true);
+            return; // the sky moves by itself
+        }
         // A slow push in and across, back and forth: the picture is never still.
         pan = ValueAnimator.ofFloat(0f, 1f);
         pan.setDuration(45_000);
@@ -177,6 +190,7 @@ public final class Screensaver extends DreamService {
     public void onDetachedFromWindow() {
         ui.removeCallbacksAndMessages(null);
         if (pan != null) pan.cancel();
+        if (sky != null) sky.setRunning(false);
         if (net != null) net.shutdownNow();
         super.onDetachedFromWindow();
     }
@@ -194,7 +208,7 @@ public final class Screensaver extends DreamService {
         String temp = cfg.get(Config.TEMP);
         boolean sports = "on".equals(cfg.get(Config.SPORTS));
         net.execute(() -> {
-            Weather.Now w = "off".equals(temp) ? null
+            Weather.Now w = "off".equals(temp) && sky == null ? null
                     : Weather.now(Weather.lat(cfg), Weather.lon(cfg), "f".equals(temp));
             List<Sports.Game> games = sports
                     ? Sports.load(Sports.chosen(cfg), Sports.favorites(cfg), 3) : null;
@@ -204,7 +218,8 @@ public final class Screensaver extends DreamService {
 
     private void show(Weather.Now w, List<Sports.Game> games) {
         if (clock == null) return;
-        if (w != null) {
+        if (w != null && sky != null) sky.setWeather(Weather.kind(w.code));
+        if (w != null && !"off".equals(cfg.get(Config.TEMP))) {
             weatherIcon.set(Weather.kind(w.code), w.day);
             weather.setText(w.temp + "°  " + Weather.city(cfg));
             weatherRow.setVisibility(View.VISIBLE);

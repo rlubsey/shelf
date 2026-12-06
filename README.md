@@ -3,7 +3,11 @@
 An Apple TV–style home screen for Fire TV and Google TV, forked from
 [dumbtv home](https://github.com/humblemuzzu/dumbtv) (MIT).
 
-- **Top shelf:** your photo fills the top half of the screen. It's built into the app,
+- **Live sky (default background):** the sky follows the time of day (dawn, day, sunset, night
+  with stars and the moon) and the weather plays over it (clouds, rain, storms, fog), with a
+  big clock, the date and the weather on it. Options › Background › Built-in photo brings back
+  the photo.
+- **Top shelf:** with the photo background, your photo fills the top half of the screen. It's built into the app,
   so there's no file to copy onto the TV.
 - **Frosted glass on every row:** the dock, each row of the app grid and the inputs row all
   sit on blurred, see-through panels that line up with the photo as you scroll.
@@ -26,9 +30,10 @@ An Apple TV–style home screen for Fire TV and Google TV, forked from
   it (this TV has no working HDMI-CEC to do it by itself). Turn it off in Options.
 - **Screensaver:** your photo drifting slowly, with the time, weather and today's scores.
   Options › Screensaver › Shelf.
-- **Home Assistant in the menu:** lights, the AC, scenes and scripts in ☰ › Home. Set it up
-  from the Mac with `./install.sh --ha http://<home-assistant>:8123 <long-lived token>`, then
-  pick the controls in Options › Home Assistant.
+- **Home Assistant on the home screen:** lights, the AC, scenes and scripts as pills in the
+  top bar; OK toggles one, holding OK gives it a short name. Set it up from the Mac with
+  `./install.sh --ha http://<home-assistant>:8123 <long-lived token>`, then pick the controls
+  in Options › Home Assistant.
 - **Sleep timer:** ☰ › Sleep timer cycles Off, 30, 60, 90 and 120 minutes, with a warning a
   minute before the TV turns off.
 - **Copy settings between TVs:** `./install.sh --copy-settings <from-tv-ip> <to-tv-ip>`, or
