@@ -1,5 +1,6 @@
 package tv.shelf.home;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -66,8 +67,7 @@ final class Catalog {
             if (!in.isPassthroughInput() || in.isHidden(c)) continue;
             CharSequence label = in.loadCustomLabel(c);
             if (TextUtils.isEmpty(label)) label = in.loadLabel(c);
-            Intent view = new Intent(Intent.ACTION_VIEW,
-                    TvContract.buildChannelUriForPassthroughInput(in.getId()));
+            Intent view = passthrough(c, in.getId());
             Item it = new Item(in.getId(), label, view);
             it.state = tv.getInputState(in.getId());
             (in.getType() == TvInputInfo.TYPE_HDMI ? out : other).add(it);
@@ -77,6 +77,29 @@ final class Catalog {
         Collections.sort(other, (a, b) -> collator.compare(a.label.toString(), b.label.toString()));
         out.addAll(other);
         return out;
+    }
+
+    /**
+     * Amazon's own HDMI player: what the remote's input keys and Amazon's Inputs menu open. On
+     * Fire OS 8 the standard passthrough link below goes to Live TV's settings screen instead of
+     * the picture, so inputs open in this player when the TV has it and lets other apps use it.
+     */
+    private static final ComponentName AMAZON_HDMI = new ComponentName(
+            "com.amazon.tv.inputpreference.service",
+            "com.amazon.tv.inputpreference.player.PassthroughPlayerActivity");
+
+    /** Opens one HDMI/AV input. Home falls back to the standard link if Amazon's player refuses. */
+    static Intent passthrough(Context c, String inputId) {
+        Intent view = new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(inputId));
+        try {
+            ActivityInfo a = c.getPackageManager().getActivityInfo(AMAZON_HDMI, 0);
+            boolean allowed = a.permission == null
+                    || c.checkSelfPermission(a.permission) == PackageManager.PERMISSION_GRANTED;
+            if (a.exported && a.enabled && allowed) return new Intent(view).setComponent(AMAZON_HDMI);
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // not a Fire TV (or Amazon removed the player): the standard link it is
+        }
+        return view;
     }
 
     static CharSequence label(Config cfg, Item it) {
