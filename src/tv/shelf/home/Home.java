@@ -392,6 +392,9 @@ public final class Home extends Activity {
 
         bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        // A focused pill or ☰ grows a little: let it draw past the bar's edges and padding.
+        bar.setClipChildren(false);
+        bar.setClipToPadding(false);
         // 27 + half the 40 dp buttons = 47 dp: the same centre line as the score cards on the left.
         bar.setPadding(0, dp(27), dp(edgeDp()), 0);
         updateChip = chip("Update", v -> {
