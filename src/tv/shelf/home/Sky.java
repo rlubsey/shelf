@@ -64,13 +64,15 @@ final class Sky extends View {
     private long nextFlash;
     /** Gradients change with the minute, not the frame: built once per minute and size. */
     private int shaderKey = -1;
-    private Shader skyShader, glowShader, discShader, groundShader;
+    private Shader skyShader, glowShader, discShader, groundShader, fogShader;
+    private int fogHeight;
     private float orbX, orbY, orbR;
     private boolean orbNight;
 
     Sky(Context c) {
         super(c);
         density = c.getResources().getDisplayMetrics().density;
+        fill.setDither(true); // no visible steps in the long, dark sky gradients
         line.setStrokeCap(Paint.Cap.ROUND);
         setFocusable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -297,16 +299,23 @@ final class Sky extends View {
         }
     }
 
-    /** A soft cloud made once per tone: overlapping circles with feathered edges. */
+    /**
+     * A soft cloud made once per tone: overlapping circles with feathered edges. Every puff lies
+     * wholly inside the bitmap (x, y and radius in dp below), so no cloud ever shows a cut edge.
+     */
+    private static final float[][] PUFFS = {
+        {75, 105, 48}, {143, 82, 62}, {211, 92, 56}, {272, 108, 42}, {170, 118, 56},
+    };
+    private static final float SPRITE_W = 340, SPRITE_H = 180;
+
     private Bitmap sprite(int tone) {
         if (cloudSprite != null && spriteTone == tone) return cloudSprite;
-        int sw = Math.round(340 * density), sh = Math.round(130 * density);
+        int sw = Math.round(SPRITE_W * density), sh = Math.round(SPRITE_H * density);
         Bitmap b = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float[][] puffs = {{0.22f, 0.62f, 0.26f}, {0.42f, 0.45f, 0.34f}, {0.62f, 0.52f, 0.3f}, {0.8f, 0.64f, 0.22f}, {0.5f, 0.7f, 0.3f}};
-        for (float[] f : puffs) {
-            float cx = f[0] * sw, cy = f[1] * sh, r = f[2] * sw * 0.55f;
+        for (float[] f : PUFFS) {
+            float cx = f[0] * density, cy = f[1] * density, r = f[2] * density;
             p.setShader(new RadialGradient(cx, cy, r, new int[] {tone, tone, tone & 0x00FFFFFF},
                     new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, r, p);
@@ -342,13 +351,24 @@ final class Sky extends View {
         }
     }
 
+    /** Mist: three wide bands that fade in and out at their edges (never a hard line). */
     private void fog(Canvas c, int cw, int ch, long now) {
-        fill.setColor(0x26C8CDD6);
-        float t = now / 1000f;
-        for (int i = 0; i < 3; i++) {
-            float y = ch * (0.18f + i * 0.14f) + (float) Math.sin(t * 0.1f + i) * 10 * density;
-            c.drawRect(0, y, cw, y + ch * 0.08f, fill);
+        float band = ch * 0.16f;
+        if (fogShader == null || fogHeight != ch) {
+            fogHeight = ch;
+            fogShader = new LinearGradient(0, 0, 0, band, new int[] {0x00C8CDD6, 0x30C8CDD6, 0x00C8CDD6},
+                    new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
         }
+        float t = now / 1000f;
+        fill.setShader(fogShader);
+        for (int i = 0; i < 3; i++) {
+            float y = ch * (0.12f + i * 0.13f) + (float) Math.sin(t * 0.1f + i) * 10 * density;
+            c.save();
+            c.translate(0, y);
+            c.drawRect(0, 0, cw, band, fill);
+            c.restore();
+        }
+        fill.setShader(null);
     }
 
     private void drops(Canvas c, int cw, int ch, boolean snow, float dt) {

@@ -392,7 +392,8 @@ public final class Home extends Activity {
 
         bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(0, dp(30), dp(edgeDp()), 0);
+        // 27 + half the 40 dp buttons = 47 dp: the same centre line as the score cards on the left.
+        bar.setPadding(0, dp(27), dp(edgeDp()), 0);
         updateChip = chip("Update", v -> {
             if (update != null) Updater.offer(this, update);
         });
@@ -429,7 +430,7 @@ public final class Home extends Activity {
         menuButton.setOnClickListener(v -> openMenu());
         chips.add(menuButton);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        mlp.leftMargin = dp(20);
+        mlp.leftMargin = dp(12);
         bar.addView(menuButton, mlp);
         root.addView(bar, new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.END));
         bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -1226,8 +1227,8 @@ public final class Home extends Activity {
                 renamePill(pill);
                 return true;
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
-            lp.leftMargin = dp(10);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, dp(40));
+            lp.leftMargin = dp(12);
             haStrip.addView(pill, lp);
             haPills.add(pill);
             chips.add(pill);

@@ -30,10 +30,11 @@ final class HaPill extends LinearLayout {
         setFocusable(true);
         setClickable(true);
         setMinimumHeight(Ui.dp(c, 40));
-        setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 14), 0);
+        setPadding(Ui.dp(c, 6), 0, Ui.dp(c, 16), 0);
+        // Same fill as the ☰ button beside it (a light frosted disc), white when focused.
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[] {android.R.attr.state_focused}, Ui.round(0xFFF2F2F3, Ui.dp(c, 20)));
-        bg.addState(new int[0], Ui.round(0x8C141519, Ui.dp(c, 20)));
+        bg.addState(new int[] {android.R.attr.state_focused}, Ui.round(0xFFFFFFFF, Ui.dp(c, 20)));
+        bg.addState(new int[0], Ui.round(0x38FFFFFF, Ui.dp(c, 20)));
         setBackground(bg);
         setContentDescription(name + ", " + e.status());
 
@@ -122,7 +123,7 @@ final class HaPill extends LinearLayout {
         protected void onDraw(Canvas c) {
             float s = Math.min(getWidth(), getHeight()), r = s / 2f, cx = getWidth() / 2f, cy = getHeight() / 2f;
             boolean focused = ((View) getParent()).isFocused();
-            disc.setColor(on ? 0xFFFFB340 : focused ? 0x1F111114 : 0x24FFFFFF);
+            disc.setColor(on ? 0xFFFFB340 : focused ? 0x1F111114 : 0x2EFFFFFF);
             c.drawCircle(cx, cy, r, disc);
             mark.setColor(on || focused ? INK : 0xFFF2F2F3);
             mark.setStrokeWidth(Math.max(1.5f, s * 0.07f));
