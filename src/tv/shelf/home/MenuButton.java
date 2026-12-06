@@ -47,7 +47,7 @@ final class MenuButton extends View {
     protected void onDraw(Canvas c) {
         boolean f = isFocused();
         float r = size / 2f;
-        disc.setColor(f ? 0xFFFFFFFF : 0x38FFFFFF);
+        disc.setColor(f ? 0xFFFFFFFF : Ui.DARK_GLASS);
         c.drawCircle(r, r, r, disc);
         bars.setColor(f ? 0xFF111114 : Ui.TEXT);
         float w = size * 0.2f;
