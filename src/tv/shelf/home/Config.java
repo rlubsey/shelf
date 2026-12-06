@@ -78,6 +78,13 @@ final class Config {
             new String[] {"0", "20", "40", "60", "80"},
             new String[] {"0%", "20%", "40%", "60%", "80%"});
 
+    static final Choice INPUT_PROMPT = new Choice("inputs.prompt", "Ask to switch when a device turns on", "on",
+            new String[] {"on", "off"},
+            new String[] {"On", "Off"});
+    static final Choice SCREENSAVER = new Choice("screensaver", "Screensaver", "off",
+            new String[] {"off", "shelf"},
+            new String[] {"TV default", "Shelf"});
+
     static final Choice[] CHOICES = {BACKGROUND, DIM, TILES, LABELS, CLOCK, INPUTS, SPORTS, ALERTS, ACCENT};
 
     private static final int[] ACCENTS = {
@@ -161,6 +168,21 @@ final class Config {
     void set(String key, String value) {
         if (value == null || value.isEmpty()) values.remove(key);
         else values.put(key, value);
+        version++;
+        save();
+    }
+
+    /** Every setting, for copying to another TV. */
+    Map<String, String> all() {
+        return new LinkedHashMap<>(values);
+    }
+
+    /** Sets many at once (one write); an empty value removes the key. */
+    void setAll(Map<String, String> changes) {
+        for (Map.Entry<String, String> e : changes.entrySet()) {
+            if (e.getValue() == null || e.getValue().isEmpty()) values.remove(e.getKey());
+            else values.put(e.getKey(), e.getValue());
+        }
         version++;
         save();
     }

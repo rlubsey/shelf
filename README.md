@@ -22,9 +22,22 @@ An Apple TV–style home screen for Fire TV, forked from
   its name appears underneath.
 - **App grid:** press Down to scroll into the rest of your apps. The wallpaper dims as you
   go, and your HDMI inputs come last.
-- **One permission: internet.** It's used only to fetch scores and team logos from ESPN's
-  public sports data. No accounts, no tracking. Turn scores off in Options and nothing is
-  fetched.
+- **"PS5 is on, switch?":** when a device on HDMI wakes up, a small card offers to switch to
+  it (this TV has no working HDMI-CEC to do it by itself). Turn it off in Options.
+- **Screensaver:** your photo drifting slowly, with the time, weather and today's scores.
+  Options › Screensaver › Shelf.
+- **Home Assistant in the menu:** lights, the AC, scenes and scripts in ☰ › Home. Set it up
+  from the Mac with `./install.sh --ha http://<home-assistant>:8123 <long-lived token>`, then
+  pick the controls in Options › Home Assistant.
+- **Sleep timer:** ☰ › Sleep timer cycles Off, 30, 60, 90 and 120 minutes, with a warning a
+  minute before the TV turns off.
+- **Copy settings between TVs:** `./install.sh --copy-settings <from-tv-ip> <to-tv-ip>`, or
+  Options › Export/Import settings through the Downloads folder.
+- **Recent problems:** Options › System › Recent problems lists what went wrong lately (an
+  input that wouldn't open, a failed update) so you can see it without ADB.
+- **No accounts, no tracking.** The internet is used for scores and logos (ESPN), weather
+  (Open-Meteo), updates (GitHub) and your own Home Assistant. Turn scores off in Options and
+  ESPN is never contacted.
 
 ## Build and install (on your Mac)
 

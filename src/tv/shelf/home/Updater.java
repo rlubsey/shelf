@@ -154,6 +154,7 @@ final class Updater {
                 commit(app, apk);
             } catch (IOException | RuntimeException e) {
                 error = e.getMessage();
+                Problems.record("Update to " + r.name + " failed", e);
             }
             String failed = error;
             if (failed != null) {

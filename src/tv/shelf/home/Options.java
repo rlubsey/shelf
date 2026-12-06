@@ -43,10 +43,12 @@ public final class Options extends Activity {
     private Config cfg;
     private ImageView backdrop;
     private TextView status;
+    private boolean haOk;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Problems.init(this);
         cfg = Config.get(this);
 
         FrameLayout root = new FrameLayout(this);
@@ -98,6 +100,7 @@ public final class Options extends Activity {
         list.addView(choice(Config.DIM));
         list.addView(choice(Config.TILES));
         list.addView(choice(Config.LABELS));
+        list.addView(choice(Config.SCREENSAVER));
 
         list.addView(section("Home screen"));
         list.addView(choice(Config.TEMP));
@@ -105,6 +108,7 @@ public final class Options extends Activity {
         list.addView(choice(Config.CLOCK));
         list.addView(action("Apps on home screen", null, () -> pick(Catalog.APPS)));
         list.addView(action("Inputs in the menu", null, () -> pick(Catalog.INPUTS)));
+        list.addView(choice(Config.INPUT_PROMPT));
 
         list.addView(section("Sports"));
         list.addView(choice(Config.SPORTS));
@@ -112,8 +116,18 @@ public final class Options extends Activity {
         list.addView(action("Leagues", () -> leaguesSummary(), this::pickLeagues));
         list.addView(action("Favorite teams", () -> teamsSummary(), this::pickTeams));
 
+        list.addView(section("Home Assistant"));
+        list.addView(action("Server", () -> HomeAssistant.base(cfg).isEmpty() ? "Not set" : HomeAssistant.base(cfg),
+                this::editServer));
+        list.addView(action("Access token", () -> cfg.get(HomeAssistant.TOKEN_KEY, "").isEmpty() ? "Not set" : "Set",
+                this::editToken));
+        list.addView(action("Controls in the menu", this::controlsSummary, this::pickControls));
+
         list.addView(section("System"));
         list.addView(action("Check for updates", () -> Updater.installedName(this), () -> Updater.check(this)));
+        list.addView(action("Recent problems", this::problemsSummary, this::showProblems));
+        list.addView(action("Export settings to Downloads", null, this::exportSettings));
+        list.addView(action("Import settings from Downloads", null, this::importSettings));
         list.addView(action("Reset order, names and hidden tiles", null, this::reset));
         list.addView(action("Open Amazon's home screen", null, () -> {
             Guard.amazon(this);
@@ -130,6 +144,27 @@ public final class Options extends Activity {
         super.onResume();
         cfg.refresh();
         refresh();
+        checkHomeAssistant();
+    }
+
+    /** Pings Home Assistant so the status line can say whether it answers. */
+    private void checkHomeAssistant() {
+        if (!HomeAssistant.configured(cfg)) return;
+        new Thread(Ui.safe(() -> {
+            boolean ok;
+            try {
+                HomeAssistant.ping(cfg);
+                ok = true;
+            } catch (java.io.IOException e) {
+                ok = false;
+            }
+            boolean result = ok;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                haOk = result;
+                refresh();
+            });
+        }), "shelf-ha-ping").start();
     }
 
     private void loadBackdrop() {
@@ -147,6 +182,19 @@ public final class Options extends Activity {
         boolean homeOk = android.provider.Settings.canDrawOverlays(this);
         android.text.SpannableStringBuilder s = new android.text.SpannableStringBuilder();
         dot(s, homeOk, homeOk ? "Home button: ready" : "Home button: blocked. Run ./install.sh from your Mac");
+        int problems = Problems.recent();
+        s.append('\n');
+        dot(s, problems == 0, problems == 0 ? "No problems this week"
+                : problems + (problems == 1 ? " problem" : " problems") + " this week (System › Recent problems)");
+        if ("shelf".equals(cfg.get(Config.SCREENSAVER))) {
+            boolean on = Screensaver.active(this);
+            s.append('\n');
+            dot(s, on, on ? "Screensaver: Shelf" : "Screensaver: not applied. Run ./install.sh --setup");
+        }
+        if (HomeAssistant.configured(cfg)) {
+            s.append('\n');
+            dot(s, haOk, haOk ? "Home Assistant: connected" : "Home Assistant: not reachable");
+        }
         s.append("\n\nReorder apps: hold OK on a tile, choose Move, then use the arrows. The first row is your dock.");
         s.append("\n\nScores from ESPN, weather from Open-Meteo. No accounts, no tracking, no ads.");
         status.setText(s);
@@ -228,9 +276,19 @@ public final class Options extends Activity {
     }
 
     private boolean step(Config.Choice c, int by) {
-        int i = Arrays.asList(c.values).indexOf(cfg.get(c));
+        String was = cfg.get(c);
+        int i = Arrays.asList(c.values).indexOf(was);
         int n = c.values.length;
         cfg.set(c.key, c.values[((i + by) % n + n) % n]);
+        if (c == Config.SCREENSAVER) {
+            try {
+                Screensaver.apply(this, cfg);
+            } catch (SecurityException e) {
+                cfg.set(c.key, was);
+                Toast.makeText(this, "Shelf can't change the screensaver yet. Run ./install.sh --setup",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
         refresh();
         return true;
     }
@@ -401,6 +459,163 @@ public final class Options extends Activity {
                 })
                 .setNeutralButton("Clear all", (d, w) -> {
                     cfg.set(Sports.TEAMS_KEY, null);
+                    refresh();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ---------------------------------------------------------------- Home Assistant
+
+    /** One line of text in a dialog. */
+    private void ask(String title, String hint, String current, int type, java.util.function.Consumer<String> done) {
+        EditText field = new EditText(this);
+        field.setSingleLine();
+        field.setInputType(type);
+        field.setHint(hint);
+        field.setText(current);
+        field.setSelection(field.getText().length());
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        box.addView(field);
+        AlertDialog d = new AlertDialog.Builder(this, Ui.DIALOG)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton("Save", (dialog, w) -> {
+                    done.accept(field.getText().toString().trim());
+                    refresh();
+                    checkHomeAssistant();
+                })
+                .setNegativeButton("Cancel", null)
+                .create();
+        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        d.show();
+    }
+
+    private void editServer() {
+        ask("Home Assistant address", "http://192.168.0.10:8123", cfg.get(HomeAssistant.URL_KEY, ""),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI,
+                v -> cfg.set(HomeAssistant.URL_KEY, v));
+    }
+
+    /** Typing a token with the remote is slow: install.sh --ha sets it from the Mac too. */
+    private void editToken() {
+        ask("Long-lived access token", "From your Home Assistant profile › Security", "",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+                v -> {
+                    if (!v.isEmpty()) cfg.set(HomeAssistant.TOKEN_KEY, v);
+                });
+    }
+
+    private String controlsSummary() {
+        int n = cfg.list(HomeAssistant.ENTITIES_KEY).size();
+        return n == 0 ? "None" : n + (n == 1 ? " control" : " controls");
+    }
+
+    private void pickControls() {
+        if (!HomeAssistant.configured(cfg)) {
+            Toast.makeText(this, "Set the server and access token first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "Loading from Home Assistant…", Toast.LENGTH_SHORT).show();
+        new Thread(Ui.safe(() -> {
+            List<HomeAssistant.Entity> all;
+            String error = null;
+            try {
+                all = HomeAssistant.all(cfg);
+            } catch (java.io.IOException e) {
+                all = null;
+                error = e.getMessage();
+            }
+            List<HomeAssistant.Entity> found = all;
+            String problem = error;
+            runOnUiThread(() -> showControls(found, problem));
+        }), "shelf-ha-list").start();
+    }
+
+    private void showControls(List<HomeAssistant.Entity> all, String error) {
+        if (isFinishing() || isDestroyed()) return;
+        if (all == null) {
+            Problems.record("Home Assistant: " + error);
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+            return;
+        }
+        List<String> chosen = new ArrayList<>(cfg.list(HomeAssistant.ENTITIES_KEY));
+        CharSequence[] names = new CharSequence[all.size()];
+        boolean[] on = new boolean[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            HomeAssistant.Entity e = all.get(i);
+            names[i] = e.name + "  ·  " + e.domain.replace('_', ' ');
+            on[i] = chosen.contains(e.id);
+        }
+        new AlertDialog.Builder(this, Ui.DIALOG)
+                .setTitle("Controls in the ☰ menu")
+                .setMultiChoiceItems(names, on, (d, which, checked) -> {
+                    String id = all.get(which).id;
+                    chosen.remove(id);
+                    if (checked) chosen.add(id);
+                })
+                .setPositiveButton("Done", (d, w) -> {
+                    cfg.setList(HomeAssistant.ENTITIES_KEY, chosen);
+                    refresh();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ---------------------------------------------------------------- problems, settings
+
+    private String problemsSummary() {
+        int n = Problems.list().size();
+        return n == 0 ? "None" : Integer.toString(n);
+    }
+
+    private void showProblems() {
+        List<Problems.Entry> all = Problems.list();
+        if (all.isEmpty()) {
+            Toast.makeText(this, "Nothing has gone wrong lately", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.text.DateFormat when = java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.SHORT, java.text.DateFormat.SHORT);
+        CharSequence[] lines = new CharSequence[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            Problems.Entry e = all.get(i);
+            lines[i] = when.format(new java.util.Date(e.when)) + "\n" + e.what;
+        }
+        new AlertDialog.Builder(this, Ui.DIALOG)
+                .setTitle("Recent problems")
+                .setItems(lines, null)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Clear", (d, w) -> {
+                    Problems.clear();
+                    refresh();
+                })
+                .show();
+    }
+
+    private void exportSettings() {
+        try {
+            int n = Transfer.export(this);
+            Toast.makeText(this, "Saved " + n + " settings to Downloads/" + Transfer.NAME, Toast.LENGTH_LONG).show();
+        } catch (java.io.IOException e) {
+            Problems.record("Export settings failed", e);
+            Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void importSettings() {
+        new AlertDialog.Builder(this, Ui.DIALOG)
+                .setTitle("Import settings?")
+                .setMessage("Settings in Downloads/" + Transfer.NAME + " replace the same settings on this TV.")
+                .setPositiveButton("Import", (d, w) -> {
+                    try {
+                        int n = Transfer.load(this);
+                        Toast.makeText(this, "Imported " + n + " settings", Toast.LENGTH_LONG).show();
+                    } catch (java.io.IOException | SecurityException e) {
+                        Problems.record("Import settings failed", e);
+                        Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
                     refresh();
                 })
                 .setNegativeButton("Cancel", null)

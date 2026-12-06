@@ -2,8 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="tv.shelf.home">
 
-    <!-- Only for sports scores and team logos (ESPN). -->
+    <!-- Sports scores and logos (ESPN), weather (Open-Meteo), updates (GitHub), and your own
+         Home Assistant on the local network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Copying settings between TVs goes through the Downloads folder. Granted by install.sh. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <!-- Lets Shelf hand its own updates (from your GitHub releases) to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Watchdog: reconnects the HOME-button service if Android drops it. Granted by install.sh. -->
@@ -23,7 +27,9 @@
         android:banner="@drawable/banner"
         android:theme="@style/Home"
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:supportsRtl="true">
+        <!-- Cleartext: Home Assistant on the local network is usually plain http://. -->
 
         <activity
             android:name=".Home"
@@ -53,9 +59,42 @@
             android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode" />
 
+        <!-- "PS5 is on, switch?" and the sleep timer's warning, over whatever is playing. Its own
+             task, so answering returns to that app instead of the home screen. -->
+        <activity
+            android:name=".Prompt"
+            android:exported="false"
+            android:theme="@style/Prompt"
+            android:taskAffinity="tv.shelf.home.prompt"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|uiMode" />
+
         <receiver
             android:name=".UpdateReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".Sleep"
+            android:exported="false" />
+
+        <!-- install.sh's settings commands. DUMP: only ADB's shell can send these. -->
+        <receiver
+            android:name=".Remote"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
+        <service
+            android:name=".Screensaver"
+            android:exported="true"
+            android:label="@string/screensaver_label"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".Watchdog"
