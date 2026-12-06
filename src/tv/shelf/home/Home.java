@@ -623,7 +623,7 @@ public final class Home extends Activity {
             }
             menuInputs.addView(menuRow(label, () -> {
                 closeMenu(false);
-                launch(new Intent(it.intent), null);
+                openInput(new Intent(it.intent));
             }));
         }
         int v = shown.isEmpty() ? View.GONE : View.VISIBLE;
@@ -757,7 +757,25 @@ public final class Home extends Activity {
     }
 
     private void open(Tile t) {
+        if (Catalog.INPUTS.equals(t.kind)) {
+            openInput(new Intent(t.item.intent));
+            return;
+        }
         launch(new Intent(t.item.intent), Catalog.APPS.equals(t.kind) ? t.item.id : null);
+    }
+
+    /** Amazon's HDMI player first (see Catalog.passthrough); the standard link if it refuses. */
+    private void openInput(Intent i) {
+        if (i.getComponent() != null) {
+            try {
+                startActivity(new Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+                return;
+            } catch (ActivityNotFoundException | SecurityException e) {
+                i.setComponent(null);
+            }
+        }
+        launch(i, null);
     }
 
     private void launch(Intent i, String pkg) {
