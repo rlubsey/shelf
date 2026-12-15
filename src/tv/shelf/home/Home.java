@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -872,12 +873,39 @@ public final class Home extends Activity {
 
     private void launch(Intent i, String pkg) {
         if (Guard.AMAZON.equals(pkg)) Guard.pause();
+        int flags = Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED;
+        RuntimeException first;
         try {
-            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            startActivity(i.addFlags(flags));
+            return;
         } catch (ActivityNotFoundException | SecurityException e) {
-            Problems.record("Couldn't open " + (pkg != null ? pkg : "that"), e);
-            Toast.makeText(this, "Could not open that", Toast.LENGTH_SHORT).show();
+            first = e;
         }
+        // The tile names one launch screen; some apps (AirPlay receivers among them) swap theirs
+        // after an update or first run, or lock the old one. Ask Android for the app's current
+        // launch screen, as the TV's own launcher does, before giving up.
+        if (pkg != null) {
+            PackageManager pm = getPackageManager();
+            Intent[] tries = {
+                pm.getLeanbackLaunchIntentForPackage(pkg),
+                pm.getLaunchIntentForPackage(pkg),
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg),
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg),
+            };
+            for (Intent t : tries) {
+                if (t == null) continue;
+                try {
+                    startActivity(t.addFlags(flags));
+                    android.util.Log.i("shelf", "opened " + pkg + " another way after: " + first);
+                    loadApps(pkg); // the tile's launch screen is stale: list apps again
+                    return;
+                } catch (ActivityNotFoundException | SecurityException ignored) {
+                    // try the next way
+                }
+            }
+        }
+        Problems.record("Couldn't open " + (pkg != null ? pkg : "that"), first);
+        Toast.makeText(this, "Could not open that", Toast.LENGTH_SHORT).show();
     }
 
     private void menu(Tile t) {
