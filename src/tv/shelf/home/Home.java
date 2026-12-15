@@ -904,6 +904,25 @@ public final class Home extends Activity {
                 }
             }
         }
+        // Some apps (Amazon's AirPlay) only let the TV's own menus open them. Settings may: open
+        // the app's page there, where "Launch application" starts it.
+        if (pkg != null && first instanceof SecurityException) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                CharSequence name = pkg;
+                try {
+                    name = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0));
+                } catch (PackageManager.NameNotFoundException ignored) {
+                    // keep the package name
+                }
+                Toast.makeText(this, "Fire TV only lets its own menus open " + name
+                        + ". Choose Launch application.", Toast.LENGTH_LONG).show();
+                return;
+            } catch (ActivityNotFoundException | SecurityException ignored) {
+                // no settings page either: report it below
+            }
+        }
         Problems.record("Couldn't open " + (pkg != null ? pkg : "that"), first);
         Toast.makeText(this, "Could not open that", Toast.LENGTH_SHORT).show();
     }

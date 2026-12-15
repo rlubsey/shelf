@@ -5,6 +5,9 @@
     <!-- Sports scores and logos (ESPN), weather (Open-Meteo), updates (GitHub), and your own
          Home Assistant on the local network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Amazon's AirPlay app only opens for holders of this. If Amazon lets other apps have it,
+         the AirPlay tile opens directly; if not, Shelf opens its Settings page instead. -->
+    <uses-permission android:name="com.amazon.airplay.permission.LAUNCH" />
     <!-- Copying settings between TVs goes through the Downloads folder. Granted by install.sh. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
